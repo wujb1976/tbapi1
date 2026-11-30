@@ -1,0 +1,46 @@
+name: sync-tvboxtg
+
+on:
+  schedule:
+    - cron: '0 */4 * * *'    # 每 4 小时检查一次上游更新（UTC）
+  workflow_dispatch:          # 允许在 Actions 页面手动触发
+
+permissions:
+  contents: write             # 需要写权限才能推送
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout 本仓库
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # 需要完整历史，便于强制推送
+
+      - name: 拉取上游并同步
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/ls125781003/tvboxtg.git
+          git fetch upstream main
+
+          echo "上游最新提交：$(git log upstream/main -1 --format='%h %s (%ci)')"
+
+          # 让本仓库 main 与上游 main 完全一致
+          git reset --hard upstream/main
+
+          # 恢复本仓库自己的工作流文件，避免被上游覆盖后定时任务失效
+          if git cat-file -e origin/main:.github/workflows/sync.yml 2>/dev/null; then
+            git checkout origin/main -- .github/workflows/sync.yml
+            git add .github/workflows/sync.yml
+          fi
+
+      - name: 推送到本仓库
+        run: |
+          if git diff --quiet HEAD origin/main 2>/dev/null; then
+            echo "与上游一致，无更新，跳过推送"
+          else
+            git push --force origin main
+            echo "已同步上游最新内容"
+          fi
